@@ -4,7 +4,7 @@ services:
     runtime: node
     plan: free
     buildCommand: node -v
-    startCommand: npm start
+    startCommand: node backend/src/server.js
     healthCheckPath: /api/health
     envVars:
       - key: NODE_VERSION
