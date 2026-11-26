@@ -1,0 +1,21 @@
+services:
+  - type: web
+    name: sober-gen
+    runtime: node
+    plan: free
+    buildCommand: node -v
+    startCommand: npm start
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_VERSION
+        value: 24.0.0
+      - key: DB_PATH
+        value: ./backend/data/fleet.db
+    # To persist SQLite data across redeploys/restarts on a paid Starter plan:
+    # 1. Change plan above from 'free' to 'starter'
+    # 2. Change DB_PATH above to '/var/data/fleet.db'
+    # 3. Uncomment the disk section below:
+    # disk:
+    #   name: fleet-sqlite-data
+    #   mountPath: /var/data
+    #   sizeGB: 1

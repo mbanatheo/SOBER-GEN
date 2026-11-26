@@ -1,0 +1,14 @@
+{
+  "name": "sober-gen",
+  "version": "1.0.0",
+  "description": "ESP32 Sober Ignition System (MQ-3, I2C LCD, Buzzer, LEDs, Motor Driver) with Wi-Fi Transport Company Fleet & Driver Management Dashboard",
+  "type": "module",
+  "main": "backend/src/server.js",
+  "scripts": {
+    "start": "node backend/src/server.js",
+    "test": "node --test backend/tests/*.test.js"
+  },
+  "engines": {
+    "node": ">=22.14.0"
+  }
+}

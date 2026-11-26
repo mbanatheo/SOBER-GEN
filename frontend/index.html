@@ -1,0 +1,337 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SafeDrive Fleet — ESP32 Sober Ignition Control</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <!-- Auth View -->
+  <div id="authScreen" class="auth-screen">
+    <div class="auth-card">
+      <div class="brand-row">
+        <div class="brand-badge">SD</div>
+        <div>
+          <h1>SafeDrive Fleet</h1>
+          <p class="muted">ESP32 Sober Ignition &amp; Wi-Fi Driver Portal</p>
+        </div>
+      </div>
+      <form id="loginForm" class="stack-md">
+        <label class="field">
+          <span>Fleet Manager Email</span>
+          <input type="email" id="loginEmail" value="admin@transfleet.com" required />
+        </label>
+        <label class="field">
+          <span>Password</span>
+          <input type="password" id="loginPassword" value="fleet1234" required />
+        </label>
+        <div id="loginError" class="error-banner hidden"></div>
+        <button type="submit" class="btn btn-primary btn-full">Sign In to Fleet Control</button>
+      </form>
+      <p class="hint-box">
+        Default demo credentials: <code>admin@transfleet.com</code> / <code>fleet1234</code>
+      </p>
+    </div>
+  </div>
+
+  <!-- Main App Shell -->
+  <div id="appShell" class="app-shell hidden">
+    <header class="topbar">
+      <div class="topbar-left">
+        <div class="brand-badge">SD</div>
+        <div>
+          <div class="topbar-title">SafeDrive Fleet Control</div>
+          <div class="topbar-sub">Wi-Fi Sober Ignition Monitoring &amp; Driver Dispatch</div>
+        </div>
+      </div>
+
+      <nav class="nav-tabs" id="navTabs">
+        <button class="tab-btn active" data-tab="fleet">Live Fleet</button>
+        <button class="tab-btn" data-tab="drivers">Drivers</button>
+        <button class="tab-btn" data-tab="vehicles">Vehicles &amp; ESP32</button>
+        <button class="tab-btn" data-tab="alerts">
+          Alerts &amp; Logs
+          <span id="alertBadge" class="pill-count hidden">0</span>
+        </button>
+        <button class="tab-btn" data-tab="simulator">ESP32 Simulator</button>
+      </nav>
+
+      <div class="topbar-right">
+        <span id="sseStatus" class="conn-pill offline">Stream Connecting</span>
+        <span id="userLabel" class="user-chip"></span>
+        <button id="logoutBtn" class="btn btn-ghost btn-sm">Sign Out</button>
+      </div>
+    </header>
+
+    <main class="main-content">
+      <!-- KPI Strip -->
+      <section class="kpi-grid" id="kpiGrid">
+        <div class="kpi-card">
+          <div class="kpi-label">Fleet Vehicles</div>
+          <div class="kpi-val" id="kpiTotalVehicles">0</div>
+          <div class="kpi-sub" id="kpiOnlineUnits">0 online via Wi-Fi</div>
+        </div>
+        <div class="kpi-card kpi-green">
+          <div class="kpi-label">Sober / Moving</div>
+          <div class="kpi-val" id="kpiRunning">0</div>
+          <div class="kpi-sub">Green LED • Motor Active</div>
+        </div>
+        <div class="kpi-card kpi-red">
+          <div class="kpi-label">Ignition Stopped</div>
+          <div class="kpi-val" id="kpiLocked">0</div>
+          <div class="kpi-sub">Alcohol / Remote Lock</div>
+        </div>
+        <div class="kpi-card kpi-amber">
+          <div class="kpi-label">Active Alerts</div>
+          <div class="kpi-val" id="kpiAlerts">0</div>
+          <div class="kpi-sub">Unacknowledged incidents</div>
+        </div>
+      </section>
+
+      <!-- TAB 1: LIVE FLEET -->
+      <section id="tab-fleet" class="tab-panel active">
+        <div class="section-head">
+          <div>
+            <h2>Live Vehicle &amp; ESP32 Hardware Twin</h2>
+            <p class="muted">Real-time MQ-3 alcohol readings, I2C LCD output, LEDs, buzzer, and motor ignition state over Wi-Fi.</p>
+          </div>
+          <button id="refreshBtn" class="btn btn-secondary">Refresh Now</button>
+        </div>
+        <div id="fleetGrid" class="fleet-grid"></div>
+      </section>
+
+      <!-- TAB 2: DRIVERS -->
+      <section id="tab-drivers" class="tab-panel">
+        <div class="section-head">
+          <div>
+            <h2>Driver Management</h2>
+            <p class="muted">Register transport drivers, track alcohol lockouts, and reinstate cleared drivers.</p>
+          </div>
+          <button id="newDriverToggleBtn" class="btn btn-primary">+ Add Driver</button>
+        </div>
+
+        <form id="driverForm" class="card form-grid hidden">
+          <input type="hidden" id="driverEditId" />
+          <label class="field">
+            <span>Full Name</span>
+            <input type="text" id="driverName" placeholder="e.g. Peter Njoroge" required />
+          </label>
+          <label class="field">
+            <span>License Number</span>
+            <input type="text" id="driverLicense" placeholder="e.g. DL-KE-90412" required />
+          </label>
+          <label class="field">
+            <span>Phone</span>
+            <input type="text" id="driverPhone" placeholder="+254 700 123456" required />
+          </label>
+          <label class="field">
+            <span>Status</span>
+            <select id="driverStatus">
+              <option value="active">Active (Ready)</option>
+              <option value="on_duty">On Duty</option>
+              <option value="suspended">Suspended</option>
+              <option value="blocked_alcohol">Blocked (Alcohol)</option>
+            </select>
+          </label>
+          <label class="field field-span-2">
+            <span>Notes</span>
+            <input type="text" id="driverNotes" placeholder="Route or compliance notes..." />
+          </label>
+          <div class="form-actions field-span-2">
+            <button type="submit" class="btn btn-primary" id="driverSaveBtn">Save Driver</button>
+            <button type="button" class="btn btn-ghost" id="driverCancelBtn">Cancel</button>
+          </div>
+        </form>
+
+        <div class="card table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Driver</th>
+                <th>License #</th>
+                <th>Phone</th>
+                <th>Status</th>
+                <th>Assigned Vehicle</th>
+                <th>Alcohol Alerts</th>
+                <th>Actions</th>
+              </tr>
+            </thead>
+            <tbody id="driversTableBody"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- TAB 3: VEHICLES & ESP32 -->
+      <section id="tab-vehicles" class="tab-panel">
+        <div class="section-head">
+          <div>
+            <h2>Vehicles &amp; ESP32 Units</h2>
+            <p class="muted">Pair fleet vehicles with ESP32 Wi-Fi hardware, copy device API keys, and set MQ-3 thresholds.</p>
+          </div>
+          <button id="newVehicleToggleBtn" class="btn btn-primary">+ Register Vehicle &amp; ESP32</button>
+        </div>
+
+        <form id="vehicleForm" class="card form-grid hidden">
+          <label class="field">
+            <span>Plate Number</span>
+            <input type="text" id="vehiclePlate" placeholder="e.g. KDD 321P" required />
+          </label>
+          <label class="field">
+            <span>Vehicle Model</span>
+            <input type="text" id="vehicleModel" placeholder="e.g. Scania Touring Coach" required />
+          </label>
+          <label class="field">
+            <span>ESP32 Device ID</span>
+            <input type="text" id="vehicleDeviceId" placeholder="e.g. ESP32-BUS-04" required />
+          </label>
+          <label class="field">
+            <span>Assign Driver</span>
+            <select id="vehicleDriverSelect">
+              <option value="">-- Unassigned --</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>MQ-3 Alcohol Threshold (ADC 400–4095)</span>
+            <input type="number" id="vehicleThreshold" min="400" max="4095" value="1800" required />
+          </label>
+          <div class="form-actions field-span-2">
+            <button type="submit" class="btn btn-primary">Register Unit</button>
+            <button type="button" class="btn btn-ghost" id="vehicleCancelBtn">Cancel</button>
+          </div>
+        </form>
+
+        <div class="card table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Plate &amp; Model</th>
+                <th>ESP32 Device ID</th>
+                <th>Wi-Fi API Key</th>
+                <th>Assigned Driver</th>
+                <th>Threshold</th>
+                <th>Remote Lock</th>
+                <th>Actions</th>
+              </tr>
+            </thead>
+            <tbody id="vehiclesTableBody"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- TAB 4: ALERTS & LOGS -->
+      <section id="tab-alerts" class="tab-panel">
+        <div class="section-head">
+          <div>
+            <h2>Alcohol Alerts &amp; Ignition Telemetry Logs</h2>
+            <p class="muted">Audit trail of every MQ-3 breath reading, stopped ignition, and remote command.</p>
+          </div>
+          <div class="row-gap">
+            <label class="inline-check">
+              <input type="checkbox" id="logsAlertsOnly" />
+              <span>Alcohol Events Only</span>
+            </label>
+            <button id="exportLogsBtn" class="btn btn-secondary">Export CSV</button>
+          </div>
+        </div>
+
+        <div class="split-col">
+          <div class="card">
+            <h3>Active &amp; Recent Alerts</h3>
+            <div id="alertsList" class="alerts-list"></div>
+          </div>
+          <div class="card table-wrap">
+            <h3>Telemetry History</h3>
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Time</th>
+                  <th>Vehicle</th>
+                  <th>Driver</th>
+                  <th>ADC / BAC</th>
+                  <th>Event</th>
+                  <th>Motor / LED</th>
+                </tr>
+              </thead>
+              <tbody id="logsTableBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 5: ESP32 WI-FI SIMULATOR -->
+      <section id="tab-simulator" class="tab-panel">
+        <div class="section-head">
+          <div>
+            <h2>ESP32 Hardware &amp; Wi-Fi Telemetry Simulator</h2>
+            <p class="muted">Test the exact backend Wi-Fi API (<code>/api/devices/:id/config</code> &amp; <code>/api/telemetry</code>) before wiring physical hardware.</p>
+          </div>
+        </div>
+
+        <div class="sim-layout">
+          <div class="card stack-md">
+            <label class="field">
+              <span>Target Vehicle / ESP32 Unit</span>
+              <select id="simVehicleSelect"></select>
+            </label>
+
+            <div class="field">
+              <div class="row-between">
+                <span>MQ-3 Alcohol Sensor Level (Raw ADC)</span>
+                <strong id="simAdcLabel">480 ADC (0.002% BAC)</strong>
+              </div>
+              <input type="range" id="simAdcSlider" min="300" max="3600" value="480" />
+              <div class="preset-row">
+                <button type="button" class="btn btn-sm btn-secondary" data-adc="450">Clean Air (450)</button>
+                <button type="button" class="btn btn-sm btn-secondary" data-adc="1200">Trace Vapor (1200)</button>
+                <button type="button" class="btn btn-sm btn-danger" data-adc="2550">Alcohol Detected (2550)</button>
+              </div>
+            </div>
+
+            <label class="inline-check">
+              <input type="checkbox" id="simAudioToggle" />
+              <span>Enable Buzzer Audio Alert (Web Audio)</span>
+            </label>
+
+            <div class="row-gap">
+              <button type="button" id="simSendOnceBtn" class="btn btn-primary">Send Telemetry Over Wi-Fi</button>
+              <button type="button" id="simStreamBtn" class="btn btn-secondary">Start Auto-Stream (2s)</button>
+            </div>
+
+            <div id="simResponseBox" class="code-box">Waiting to send telemetry...</div>
+          </div>
+
+          <div class="card stack-md">
+            <h3>Simulated ESP32 Breadboard State</h3>
+            <div class="lcd-screen lcd-lg">
+              <div id="simLcd1">SOBER:Ready     </div>
+              <div id="simLcd2">GO! ADC:480     </div>
+            </div>
+
+            <div class="hw-indicators">
+              <div class="hw-chip">
+                <span id="simGreenLed" class="led led-green on"></span>
+                <span>Green LED (Sober)</span>
+              </div>
+              <div class="hw-chip">
+                <span id="simRedLed" class="led led-red"></span>
+                <span>Red LED (Alcohol)</span>
+              </div>
+              <div class="hw-chip">
+                <span id="simBuzzerLed" class="buzzer-dot"></span>
+                <span id="simBuzzerText">Buzzer: OFF</span>
+              </div>
+              <div class="hw-chip">
+                <span id="simMotorIcon" class="motor-gear spinning">⚙</span>
+                <span id="simMotorText">Motor Driver: RUNNING</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <script type="module" src="/app.js"></script>
+</body>
+</html>
