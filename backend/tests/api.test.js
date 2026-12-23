@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { Readable, Writable } from 'node:stream';
 import { initDatabase } from '../src/db.js';
 import { seedDatabase } from '../src/seed.js';
+import { verifyPassword } from '../src/auth.js';
 import { createApp } from '../src/app.js';
 
 let db;
@@ -11,7 +12,10 @@ let authToken;
 
 before(() => {
   db = initDatabase(':memory:');
-  seedDatabase(db);
+  seedDatabase(db, {
+    email: 'admin@example.test',
+    password: 'A-long-test-password-123!'
+  });
   app = createApp(db);
 });
 
@@ -76,7 +80,10 @@ describe('Sober Ignition Fleet API', () => {
 
     const login = await reqJson('/api/auth/login', {
       method: 'POST',
-      body: JSON.stringify({ email: 'admin@transfleet.com', password: 'fleet1234' })
+      body: JSON.stringify({
+        email: 'admin@example.test',
+        password: 'A-long-test-password-123!'
+      })
     });
     assert.equal(login.status, 200);
     assert.ok(login.body.token);
@@ -238,7 +245,11 @@ describe('Sober Ignition Fleet API', () => {
       Promise.resolve(app.handler(htmlReq, htmlRes)).catch(reject);
     });
     assert.equal(statusCode, 200);
-    assert.ok(Buffer.concat(chunks).toString('utf8').includes('SafeDrive Fleet'));
+    const html = Buffer.concat(chunks).toString('utf8');
+    assert.ok(html.includes('SafeDrive Fleet'));
+    assert.ok(html.includes('securitySettingsBtn'));
+    assert.match(html, /id="loginEmail" autocomplete="username" required/);
+    assert.match(html, /id="loginPassword" autocomplete="current-password" required/);
   });
 
   it('supports GET/PATCH/DELETE across drivers, vehicles, alerts, and logs', async () => {
@@ -337,5 +348,96 @@ describe('Sober Ignition Fleet API', () => {
       headers: { Authorization: `Bearer ${authToken}` }
     });
     assert.equal(delDrv.status, 200);
+  });
+
+  it('changes administrator credentials and invalidates previous sessions', async () => {
+    const oldToken = authToken;
+    const weakPassword = await reqJson('/api/auth/change-credentials', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${oldToken}` },
+      body: JSON.stringify({
+        email: 'admin@example.test',
+        currentPassword: 'A-long-test-password-123!',
+        newPassword: 'short'
+      })
+    });
+    assert.equal(weakPassword.status, 400);
+
+    const wrongCurrentPassword = await reqJson('/api/auth/change-credentials', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${oldToken}` },
+      body: JSON.stringify({
+        email: 'admin@example.test',
+        currentPassword: 'incorrect-password',
+        newPassword: 'A-long-unique-password-123!'
+      })
+    });
+    assert.equal(wrongCurrentPassword.status, 403);
+
+    const changed = await reqJson('/api/auth/change-credentials', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${oldToken}` },
+      body: JSON.stringify({
+        email: 'owner@example.com',
+        currentPassword: 'A-long-test-password-123!',
+        newPassword: 'A-long-unique-password-123!'
+      })
+    });
+    assert.equal(changed.status, 200);
+    assert.equal(changed.body.user.email, 'owner@example.com');
+    authToken = changed.body.token;
+
+    const oldSession = await reqJson('/api/dashboard', {
+      headers: { Authorization: `Bearer ${oldToken}` }
+    });
+    assert.equal(oldSession.status, 401);
+
+    const newLogin = await reqJson('/api/auth/login', {
+      method: 'POST',
+      body: JSON.stringify({
+        email: 'owner@example.com',
+        password: 'A-long-unique-password-123!'
+      })
+    });
+    assert.equal(newLogin.status, 200);
+    assert.ok(newLogin.body.token);
+  });
+
+  it('migrates the old seeded administrator to configured credentials', () => {
+    const migrationDb = initDatabase(':memory:');
+    seedDatabase(migrationDb, {
+      email: 'admin@transfleet.com',
+      password: 'Legacy-test-password-123!'
+    });
+    migrationDb.prepare(
+      "DELETE FROM app_settings WHERE key = 'admin_credentials_initialized'"
+    ).run();
+
+    seedDatabase(migrationDb, {
+      email: 'owner@example.test',
+      password: 'New-private-password-123!'
+    });
+    seedDatabase(migrationDb, {
+      email: 'owner@example.test',
+      password: 'Changed-password-after-setup-123!'
+    });
+
+    const oldAdmin = migrationDb
+      .prepare('SELECT id FROM users WHERE lower(email) = ?')
+      .get('admin@transfleet.com');
+    const migratedAdmin = migrationDb
+      .prepare('SELECT email, password_hash FROM users WHERE lower(email) = ?')
+      .get('owner@example.test');
+    assert.equal(oldAdmin, undefined);
+    assert.ok(migratedAdmin);
+    assert.equal(
+      verifyPassword('New-private-password-123!', migratedAdmin.password_hash),
+      true
+    );
+    assert.equal(
+      verifyPassword('Changed-password-after-setup-123!', migratedAdmin.password_hash),
+      false
+    );
+    migrationDb.close();
   });
 });

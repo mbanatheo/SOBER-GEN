@@ -1,22 +1,64 @@
 import { hashPassword } from './auth.js';
 
+const DEFAULT_ADMIN_EMAIL = 'admin@transfleet.com';
+
 /**
  * Populate initial transport company data if the database is empty.
  * @param {import('node:sqlite').DatabaseSync} db
+ * @param {{ email?: string, password?: string }} [adminCredentials]
  */
-export function seedDatabase(db) {
+export function seedDatabase(db, adminCredentials = {}) {
   const { count } = db.prepare('SELECT COUNT(*) AS count FROM users').get();
-  if (count > 0) return;
+  const adminEmail = String(adminCredentials.email || '').trim().toLowerCase();
+  const adminPassword = String(adminCredentials.password || '');
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(adminEmail)) {
+    throw new Error('A valid admin email is required to initialize the database');
+  }
+  if (adminPassword.length < 12 || adminPassword.length > 128) {
+    throw new Error('Admin password must be between 12 and 128 characters');
+  }
+
+  if (count > 0) {
+    const initialized = db
+      .prepare("SELECT value FROM app_settings WHERE key = 'admin_credentials_initialized'")
+      .get();
+    if (!initialized) {
+      const defaultAdmin = db
+        .prepare('SELECT id FROM users WHERE lower(email) = ?')
+        .get(DEFAULT_ADMIN_EMAIL);
+      if (defaultAdmin) {
+        const emailInUse = db
+          .prepare('SELECT id FROM users WHERE lower(email) = ? AND id != ?')
+          .get(adminEmail, defaultAdmin.id);
+        if (emailInUse) {
+          throw new Error('Configured ADMIN_EMAIL is already assigned to another user');
+        }
+        db.prepare('UPDATE users SET email = ?, password_hash = ? WHERE id = ?').run(
+          adminEmail,
+          hashPassword(adminPassword),
+          defaultAdmin.id
+        );
+        db.prepare('DELETE FROM sessions WHERE user_id = ?').run(defaultAdmin.id);
+      }
+      db.prepare(
+        "INSERT INTO app_settings (key, value) VALUES ('admin_credentials_initialized', '1')"
+      ).run();
+    }
+    return;
+  }
 
   const insertUser = db.prepare(
     'INSERT INTO users (email, name, role, password_hash) VALUES (?, ?, ?, ?)'
   );
   insertUser.run(
-    'admin@transfleet.com',
+    adminEmail,
     'Transport Fleet Manager',
     'fleet_manager',
-    hashPassword('fleet1234')
+    hashPassword(adminPassword)
   );
+  db.prepare(
+    "INSERT INTO app_settings (key, value) VALUES ('admin_credentials_initialized', '1')"
+  ).run();
 
   const insertDriver = db.prepare(
     'INSERT INTO drivers (name, license_number, phone, status, notes) VALUES (?, ?, ?, ?, ?)'

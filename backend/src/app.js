@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-import { createSession, getSessionUser, verifyPassword } from './auth.js';
+import { createSession, getSessionUser, hashPassword, verifyPassword } from './auth.js';
 import { SseHub } from './events.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -241,6 +241,67 @@ export function createApp(db) {
         const user = requireAuth(req, res, url);
         if (!user) return;
         sendJson(res, 200, { user });
+        return;
+      }
+
+      if (req.method === 'POST' && pathname === '/api/auth/change-credentials') {
+        const user = requireAuth(req, res, url);
+        if (!user) return;
+
+        const body = await readJsonBody(req);
+        const currentPassword = String(body.currentPassword || '');
+        const newEmail = String(body.email || '').trim().toLowerCase();
+        const newPassword = String(body.newPassword || '');
+        if (!currentPassword || !newEmail || !newPassword) {
+          sendJson(res, 400, { error: 'Current password, email, and new password are required' });
+          return;
+        }
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(newEmail)) {
+          sendJson(res, 400, { error: 'Enter a valid email address' });
+          return;
+        }
+        if (newPassword.length < 12 || newPassword.length > 128) {
+          sendJson(res, 400, { error: 'New password must be between 12 and 128 characters' });
+          return;
+        }
+
+        const storedUser = db.prepare('SELECT * FROM users WHERE id = ?').get(user.id);
+        if (!storedUser || !verifyPassword(currentPassword, storedUser.password_hash)) {
+          sendJson(res, 403, { error: 'Current password is incorrect' });
+          return;
+        }
+        if (verifyPassword(newPassword, storedUser.password_hash)) {
+          sendJson(res, 400, { error: 'Choose a password different from your current password' });
+          return;
+        }
+        const emailInUse = db
+          .prepare('SELECT id FROM users WHERE lower(email) = ? AND id != ?')
+          .get(newEmail, user.id);
+        if (emailInUse) {
+          sendJson(res, 409, { error: 'That email address is already in use' });
+          return;
+        }
+
+        db.exec('BEGIN');
+        let session;
+        try {
+          db.prepare('UPDATE users SET email = ?, password_hash = ? WHERE id = ?').run(
+            newEmail,
+            hashPassword(newPassword),
+            user.id
+          );
+          db.prepare('DELETE FROM sessions WHERE user_id = ?').run(user.id);
+          session = createSession(db, user.id);
+          db.exec('COMMIT');
+        } catch (error) {
+          db.exec('ROLLBACK');
+          throw error;
+        }
+        sendJson(res, 200, {
+          token: session.token,
+          expiresAt: session.expiresAt,
+          user: { id: user.id, email: newEmail, name: user.name, role: user.role }
+        });
         return;
       }
 

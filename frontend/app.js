@@ -605,6 +605,59 @@ function bindEvents() {
   document.getElementById('logoutBtn').addEventListener('click', logout);
   document.getElementById('refreshBtn').addEventListener('click', refreshAll);
 
+  const securityDialog = document.getElementById('securityDialog');
+  const securityForm = document.getElementById('securityForm');
+  const securityError = document.getElementById('securityError');
+  const securitySuccess = document.getElementById('securitySuccess');
+
+  document.getElementById('securitySettingsBtn').addEventListener('click', () => {
+    securityForm.reset();
+    document.getElementById('securityEmail').value = state.user.email;
+    securityError.classList.add('hidden');
+    securitySuccess.classList.add('hidden');
+    securityDialog.showModal();
+  });
+
+  document.getElementById('securityCancelBtn').addEventListener('click', () => {
+    securityDialog.close();
+  });
+
+  securityForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    securityError.classList.add('hidden');
+    securitySuccess.classList.add('hidden');
+
+    const newPassword = document.getElementById('newPassword').value;
+    if (newPassword !== document.getElementById('confirmPassword').value) {
+      securityError.textContent = 'New passwords do not match';
+      securityError.classList.remove('hidden');
+      return;
+    }
+
+    try {
+      const data = await api('/api/auth/change-credentials', {
+        method: 'POST',
+        body: JSON.stringify({
+          email: document.getElementById('securityEmail').value,
+          currentPassword: document.getElementById('currentPassword').value,
+          newPassword
+        })
+      });
+      state.token = data.token;
+      state.user = data.user;
+      localStorage.setItem('safedrive_token', data.token);
+      document.getElementById('userLabel').textContent = data.user.name;
+      securityForm.reset();
+      document.getElementById('securityEmail').value = data.user.email;
+      securitySuccess.textContent = 'Credentials updated. Other sessions have been signed out.';
+      securitySuccess.classList.remove('hidden');
+      connectSse();
+    } catch (err) {
+      securityError.textContent = err.message;
+      securityError.classList.remove('hidden');
+    }
+  });
+
   // Navigation tabs
   document.getElementById('navTabs').addEventListener('click', (e) => {
     const btn = e.target.closest('.tab-btn');

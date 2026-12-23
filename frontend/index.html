@@ -20,18 +20,15 @@
       <form id="loginForm" class="stack-md">
         <label class="field">
           <span>Fleet Manager Email</span>
-          <input type="email" id="loginEmail" value="admin@transfleet.com" required />
+          <input type="email" id="loginEmail" autocomplete="username" required />
         </label>
         <label class="field">
           <span>Password</span>
-          <input type="password" id="loginPassword" value="fleet1234" required />
+          <input type="password" id="loginPassword" autocomplete="current-password" required />
         </label>
         <div id="loginError" class="error-banner hidden"></div>
         <button type="submit" class="btn btn-primary btn-full">Sign In to Fleet Control</button>
       </form>
-      <p class="hint-box">
-        Default demo credentials: <code>admin@transfleet.com</code> / <code>fleet1234</code>
-      </p>
     </div>
   </div>
 
@@ -60,6 +57,7 @@
       <div class="topbar-right">
         <span id="sseStatus" class="conn-pill offline">Stream Connecting</span>
         <span id="userLabel" class="user-chip"></span>
+        <button id="securitySettingsBtn" class="btn btn-ghost btn-sm">Account Security</button>
         <button id="logoutBtn" class="btn btn-ghost btn-sm">Sign Out</button>
       </div>
     </header>
@@ -331,6 +329,39 @@
       </section>
     </main>
   </div>
+
+  <dialog id="securityDialog" class="security-dialog">
+    <form id="securityForm" class="card security-card">
+      <div class="section-head">
+        <div>
+          <h2>Account Security</h2>
+          <p class="muted">Change your administrator email and password.</p>
+        </div>
+      </div>
+      <label class="field">
+        <span>Login email</span>
+        <input type="email" id="securityEmail" autocomplete="username" required />
+      </label>
+      <label class="field">
+        <span>Current password</span>
+        <input type="password" id="currentPassword" autocomplete="current-password" required />
+      </label>
+      <label class="field">
+        <span>New password (12–128 characters)</span>
+        <input type="password" id="newPassword" minlength="12" maxlength="128" autocomplete="new-password" required />
+      </label>
+      <label class="field">
+        <span>Confirm new password</span>
+        <input type="password" id="confirmPassword" minlength="12" maxlength="128" autocomplete="new-password" required />
+      </label>
+      <div id="securityError" class="error-banner hidden"></div>
+      <div id="securitySuccess" class="success-banner hidden"></div>
+      <div class="form-actions">
+        <button type="submit" class="btn btn-primary">Update credentials</button>
+        <button type="button" id="securityCancelBtn" class="btn btn-ghost">Cancel</button>
+      </div>
+    </form>
+  </dialog>
 
   <script type="module" src="/app.js"></script>
 </body>

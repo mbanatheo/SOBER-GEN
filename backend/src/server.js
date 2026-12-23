@@ -12,9 +12,18 @@ const __dirname = path.dirname(__filename);
 const PORT = Number(process.env.PORT || 3000);
 const HOST = process.env.HOST || '0.0.0.0';
 const DB_PATH = process.env.DB_PATH || path.resolve(__dirname, '../data/fleet.db');
+const ADMIN_EMAIL = process.env.ADMIN_EMAIL?.trim();
+const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD;
+
+if (!ADMIN_EMAIL || !ADMIN_PASSWORD) {
+  throw new Error('Set ADMIN_EMAIL and ADMIN_PASSWORD in the environment');
+}
+if (ADMIN_PASSWORD.length < 12 || ADMIN_PASSWORD.length > 128) {
+  throw new Error('ADMIN_PASSWORD must be between 12 and 128 characters');
+}
 
 const db = initDatabase(DB_PATH);
-seedDatabase(db);
+seedDatabase(db, { email: ADMIN_EMAIL, password: ADMIN_PASSWORD });
 const { handler, sseHub } = createApp(db);
 
 const server = http.createServer(handler);

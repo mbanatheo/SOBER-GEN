@@ -9,8 +9,14 @@ services:
     envVars:
       - key: NODE_VERSION
         value: 24.0.0
+      - key: NODE_ENV
+        value: production
       - key: DB_PATH
         value: ./backend/data/fleet.db
+      - key: ADMIN_EMAIL
+        sync: false
+      - key: ADMIN_PASSWORD
+        sync: false
     # To persist SQLite data across redeploys/restarts on a paid Starter plan:
     # 1. Change plan above from 'free' to 'starter'
     # 2. Change DB_PATH above to '/var/data/fleet.db'
